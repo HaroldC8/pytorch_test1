@@ -3,7 +3,7 @@ from torch import nn
 from torch.utils.data import DataLoader
 from torchvision import datasets
 from torchvision.transforms import ToTensor
-from trainer import NeuralNetwork
+from trainer import ConvolutionalNeuralNetwork, batch_size
 
 # Download test data from open datasets.
 test_data = datasets.CIFAR10(
@@ -13,10 +13,12 @@ test_data = datasets.CIFAR10(
     transform=ToTensor(),
 )
 
+test_dataloader = DataLoader(test_data, batch_size=batch_size)
+
 device = torch.accelerator.current_accelerator().type if torch.accelerator.is_available() else "cpu"
 print(f"Using {device} device")
 
-model = NeuralNetwork().to(device)
+model = ConvolutionalNeuralNetwork().to(device)
 model.load_state_dict(torch.load("model.pth", weights_only=True))
 
 classes = [
@@ -34,19 +36,23 @@ classes = [
 
 model.eval()
 
-test_bound = 5
+test_bound = 10
 correct = 0
+cur_iteration = 0
 
 with torch.no_grad():
-    for i in range(0, test_bound):
-        x, y = test_data[i][0], test_data[i][1]
-        x = x.to(device)
-        x = x.unsqueeze(0)
-        x = torch.flatten(x, start_dim=1)
-        pred = model(x)
-        predicted, actual = classes[pred[0].argmax(0)], classes[y]
-        print(f'Predicted: "{predicted}", Actual: "{actual}"')
-        if predicted == actual:
-            correct += 1
+    for data in test_dataloader:
+        x, y = data
+        out = model(x)
+        _, pred = torch.max(out, 1)
+        for actual, predicted in zip(y, pred):
+            print(f'Predicted: "{classes[predicted]}", Actual: "{classes[actual]}"')
+            if predicted == actual:
+                correct += 1
+            cur_iteration += 1
+            if(cur_iteration >= test_bound):
+                break
+        if(cur_iteration >= test_bound):
+                break
 
 print(f'Correctness: {correct/test_bound*100:.2f}%')
